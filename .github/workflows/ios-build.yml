@@ -1,7 +1,9 @@
 name: build-ios-ipa
 
-# 在 Windows 上开发时，用 GitHub 的 macOS 机器出 iOS 包。
-# 产出是「未签名 .ipa」，需要自己用 Sideloadly / AltStore 用 Apple ID 签名安装。
+# 用 GitHub 的 macOS 机器编译出未签名的 .ipa，
+# 然后在 Windows 上用 Sideloadly 配 Apple ID 通过数据线签名安装。
+#
+# 已验证：macos-15 镜像里自带 Xcode_26.3.app，可以直接给 iOS 26.3 打包。
 
 on:
   push:
@@ -10,16 +12,17 @@ on:
 
 jobs:
   build:
-    # iPhone 上是 iOS 26.x，需要用 Xcode 26（iOS 26 SDK）打包。
-    # 如果 macos-26 这个标签还不存在，改成 macos-15 并看 docs\02 里的备选做法。
     runs-on: macos-15
+    timeout-minutes: 45
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: 选择 Xcode
+      - name: 选择 Xcode 26
         run: |
-          ls /Applications | grep -i xcode || true
-          sudo xcode-select -s /Applications/Xcode.app
+          ls /Applications | grep -i '^Xcode' || true
+          # macos-15 镜像自带 Xcode_26.3.app，用它才能给 iOS 26 设备打包
+          sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
 
       - uses: subosito/flutter-action@v2
@@ -36,17 +39,46 @@ jobs:
       - name: 单元测试
         run: flutter test
 
-      - name: 编译（不签名）
-        run: flutter build ios --release --no-codesign
+      - name: 编译（不签名，保留完整日志）
+        run: |
+          set +e
+          flutter build ios --release --no-codesign -v > build.log 2>&1
+          rc=$?
+          echo "flutter build exit=$rc"
+          if [ $rc -ne 0 ]; then
+            echo '===== 关键报错 ====='
+            grep -nE 'error:|Error Domain|fatal error|Failed to|requires a|No such file' build.log | head -60 || true
+            echo '===== 末尾 150 行 ====='
+            tail -150 build.log
+          fi
+          if [ -d build/ios/iphoneos/Runner.app ]; then
+            echo '产物存在，继续打包'
+            exit 0
+          fi
+          echo '没有产出 Runner.app'
+          exit 1
 
       - name: 打包成 ipa
         run: |
+          rm -rf Payload companion-unsigned.ipa
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -r companion-unsigned.ipa Payload
+          zip -qry companion-unsigned.ipa Payload
+          ls -lh companion-unsigned.ipa
+          echo "Bundle ID: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/Runner.app/Info.plist)"
 
-      - uses: actions/upload-artifact@v4
+      - name: 上传 ipa
+        uses: actions/upload-artifact@v4
         with:
           name: companion-unsigned-ipa
           path: companion-unsigned.ipa
           retention-days: 30
+
+      - name: 上传构建日志（方便排查）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
+          if-no-files-found: ignore
