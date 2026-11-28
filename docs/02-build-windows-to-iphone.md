@@ -1,192 +1,183 @@
-# 从 Windows 到 iPhone：完整可执行路径
+# 从 Windows 到 iPhone：已经做完的和还没做的
 
-## 先说最硬的一条限制
+## 本机当前状态（2026-11-28 已实际验证）
 
-**iOS App 必须在 macOS + Xcode 上编译。** Windows 上没有 Xcode，也没有任何替代品，
-所以 `flutter build ios` 在这台电脑上跑不了。
+| 项目 | 状态 |
+|---|---|
+| Flutter SDK | ✅ 3.50.1 stable，装在 `C:\flutter`，已加入用户 PATH |
+| Dart | ✅ 3.14.0 |
+| Git | ✅ 2.56.1，装在 `C:\Program Files\Git` |
+| 国内镜像 | ✅ 已写入用户环境变量（见下） |
+| iOS 工程 `ios/` | ✅ 已生成，bundle id `com.private.companion`，最低 iOS 15 |
+| 权限声明 | ✅ 麦克风 / 语音识别 / 局域网 已写入 `Info.plist` |
+| `flutter pub get` | ✅ 通过（98 个依赖） |
+| `flutter analyze` | ✅ **No issues found!** |
+| `flutter test` | ✅ 4/4 通过 |
+| 装到 iPhone 上 | ❌ **本机做不到**，见下面第 0 节 |
 
-能走的路只有三条：
+### 镜像环境变量（已持久化到你的用户环境）
 
-| 路线 | 成本 | 适合谁 |
-|---|---|---|
-| A. GitHub Actions 的 macOS 机器编译（推荐） | 免费（公开仓库） | 你现在的情况 |
-| B. Codemagic 云构建 | 免费 500 分钟/月 | 不想开源仓库 |
-| C. 租云 Mac / 借 Mac | 约 ¥10-30/小时 | 想连真机调试 |
-
-下面按 A 走完整流程。
-
----
-
-## 第 0 步：装 Flutter（Windows）
-
-```powershell
-# 方式一：winget
-winget install Git.Git
-# Flutter SDK 从官网下 zip：https://docs.flutter.dev/get-started/install/windows
-# 解压到 C:\flutter，然后把 C:\flutter\bin 加进 PATH
-
-# 验证
-flutter --version
-flutter doctor
+```
+FLUTTER_STORAGE_BASE_URL = https://mirrors.cloud.tencent.com/flutter
+PUB_HOSTED_URL           = https://mirrors.cloud.tencent.com/dart-pub
 ```
 
-`flutter doctor` 会报「Android toolchain 未安装」「Visual Studio 未安装」，**这些都可以忽略**——
-你只做 iOS，Windows 上只需要 Dart 工具链跑 `analyze` 和 `test`。
+为什么要设：`storage.googleapis.com` 在这条线路上只有 **20KB/s**，1.74GB 要下 26 小时；
+腾讯镜像实测 **10MB/s**，3 分钟下完。
+
+### 注意：这台机器只有 Windows PowerShell 5.1
+
+没有 `pwsh`（PowerShell 7）。所有脚本都要用：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\xxx.ps1
+```
+
+另外 PowerShell 5.1 会把**不带 BOM 的 UTF-8 脚本按 GBK 解析**，
+所以 `scripts\*.ps1` 里一律只写 ASCII 字符，注释也用英文。改脚本时请保持这个约定。
 
 ---
 
-## 第 1 步：生成 iOS 工程并检查代码
+## 第 0 节：为什么数据线不能直接装
+
+你说手机已经用数据线连上了 —— 这一点是对的，我也确认了：
+
+```
+Apple Mobile Device USB Composite Device   OK
+Apple iPhone (WPD)                         OK
+```
+
+**但 USB 只是最后一公里的通道，不是生产工具。** iOS 应用必须由 macOS + Xcode 编译，
+Windows 上没有 Xcode，也没有任何替代品。Flutter 在 Windows 主机上根本不把 iOS 设备
+当作可运行目标，所以「插上线 → flutter run」这条路不存在。
+
+所以真实链路是三段：
+
+```
+[Windows] 写代码、跑 analyze/test        ← 已完成
+     ↓
+[macOS]  编译出 .ipa                     ← 用 GitHub 免费 macOS 机器
+     ↓
+[Windows + 数据线] Sideloadly 用 Apple ID 签名并安装   ← 你的数据线在这里起作用
+```
+
+下面第 1-4 步，做完就装上了。
+
+---
+
+## 第 1 步：推到 GitHub（需要你的账号，5 分钟）
+
+因为打包要在 macOS 机器上跑，代码必须放到 GitHub 让它拉。
+
+1. 打开 https://github.com/new
+2. 仓库名填 `companion`，**选 Public**，不要勾 README / .gitignore / license
+3. 建好后复制仓库地址，然后在 Windows 上执行：
 
 ```powershell
 cd E:\app
-pwsh -File scripts\bootstrap.ps1
+powershell -ExecutionPolicy Bypass -File scripts\push-to-github.ps1 -RepoUrl https://github.com/你的用户名/companion.git
 ```
 
-这一步会：
-- 用 `flutter create` 生成标准 `ios/` 和 `android/` 目录
-- 自动往 `Info.plist` 写入麦克风、语音识别、局域网权限说明
-- 把 Podfile 的 iOS 最低版本设成 15.0
-- 跑 `flutter pub get`
+会让你输入用户名和密码 —— 密码那栏要填 **Personal Access Token**
+（GitHub 早就不支持账号密码了）：
+头像 → Settings → Developer settings → Personal access tokens → Tokens (classic)
+→ Generate new token → 勾 `repo` → 复制生成的字符串当密码用。
 
-然后：
+> **为什么建议 Public**：GitHub 私有仓库的 macOS 机器按 **10 倍**扣分钟，
+> 免费 2000 分钟实际只剩 200 分钟 macOS（十几次构建）。
+> 公开仓库的 macOS 机器不扣分钟。代码里没有任何密钥，公开没有泄露风险。
 
-```powershell
-flutter analyze
-flutter test
-```
-
-`test/response_parser_test.dart` 通过了，说明标签解析逻辑没问题，可以继续。
+> **推送很慢怎么办**：github.com 在国内时快时慢。如果 `git push` 卡住，
+> 可以换 CODING 持续集成或 Codemagic（都提供 macOS 构建机），我也可以帮你改配置。
 
 ---
 
-## 第 2 步：推到 GitHub
+## 第 2 步：等自动构建出包
 
-```powershell
-cd E:\app
-git init
-git add .
-git commit -m "init companion app"
-# 在 GitHub 上建一个空仓库，然后：
-git remote add origin https://github.com/你的用户名/companion.git
-git branch -M main
-git push -u origin main
-```
-
-**仓库建议设为 Public。** 原因：GitHub 对私有仓库的 macOS runner 按 **10 倍** 扣分钟
-（每月免费的 2000 分钟 → 实际只有约 200 分钟 macOS，大概只能跑十几次构建）。
-公开仓库的 macOS runner 不扣分钟。
-
-代码里没有任何密钥（Key 存在用户手机的钥匙串、输入在 App 内），公开仓库没有泄露风险。
-
----
-
-## 第 3 步：等 CI 出包
-
-推上去后，`.github/workflows/ios-build.yml` 会自动跑：
+推上去后 `.github/workflows/ios-build.yml` 会自动跑：
 
 ```
-checkout → flutter pub get → analyze → test
+checkout → flutter pub get → flutter analyze → flutter test
         → flutter build ios --release --no-codesign
         → 打成 companion-unsigned.ipa → 上传 artifact
 ```
 
-一次大约 8-15 分钟。到仓库的 **Actions → 最新一次运行 → Artifacts** 下载 `companion-unsigned-ipa.zip`，
-解压得到 `companion-unsigned.ipa`。
+8-15 分钟。到 **仓库 → Actions → 最新一次运行 → 页面底部 Artifacts**
+下载 `companion-unsigned-ipa.zip`，解压得到 `companion-unsigned.ipa`。
 
-### 两个容易踩的坑
+### 这里有一个必须注意的变量
 
-1. **runner 镜像**：你的手机是 iOS 26.3.1，需要用 **Xcode 26 / iOS 26 SDK** 编译。
-   workflow 里写的是 `runs-on: macos-26`。如果 GitHub 还没有这个标签，改成 `macos-15`，
-   并在「选择 Xcode」那一步指定镜像里自带的 Xcode 26：
+你的手机是 **iOS 26.3.1**，需要 **Xcode 26 / iOS 26 SDK** 才能编译并安装。
+workflow 里写的是 `runs-on: macos-26`。
+
+如果这次运行报「无法解析的 runner 标签」或 Xcode 版本不对：
+
+1. 查当前可用的镜像和它自带的 Xcode：https://github.com/actions/runner-images
+2. 若没有 `macos-26`，改成 `macos-15`，并把「选择 Xcode」那步改成镜像里实际存在的版本：
    ```yaml
    sudo xcode-select -s /Applications/Xcode_26.app
    ```
-   可用镜像和 Xcode 版本查这里：https://github.com/actions/runner-images
-
-2. **`flutter analyze` 报 error 会让流水线中断**。
-   workflow 里用的是 `--no-fatal-infos`，info 和 warning 不会挡路，error 会。
-   本地先跑一遍 `flutter analyze` 更省时间。
+   （先用 `ls /Applications | grep -i xcode` 看有哪些）
 
 ---
 
-## 第 4 步：把 ipa 装到 iPhone
+## 第 3 步：签名并装进手机（数据线在这一步起作用）
 
-未签名的 ipa 不能直接装，需要用自己的 Apple ID 签一次名。
+**免费 Apple ID 版本**（先跑通体验）：
 
-### 免费 Apple ID（先试试）
-
-1. Windows 上装 **Sideloadly**（或 iPhone 上装 AltStore / SideStore）
-2. 数据线连 iPhone，Sideloadly 里选 `companion-unsigned.ipa`
-3. Apple ID 填自己的，点 Start，输入密码完成签名并安装
+1. Windows 上装 [Sideloadly](https://sideloadly.io/)（需要 iTunes 或 Apple 设备驱动，你已经有了）
+2. 手机连电脑，解锁，弹出「信任此电脑」点信任
+3. Sideloadly 里选中 `companion-unsigned.ipa`，Apple ID 填自己的，Start
 4. iPhone 上：**设置 → 通用 → VPN与设备管理 → 开发者应用 → 信任**
-5. 首次启动会要麦克风权限，允许
+5. 首次打开会要麦克风权限，允许
 
-**限制**：免费签名 7 天过期，过期后 App 打不开，要重新签一次；
-同时最多 3 个自签 App；每 7 天最多注册 10 个 App ID。
+**限制**：7 天后过期要重签，同时最多 3 个自签 App。
 
-陪伴类 App 每天都要用，7 天一签很烦。
-
-### Apple 开发者账号（建议，$99/年）
-
-- 签名有效期 1 年，不用每周重签
-- 可以走 **TestFlight**：把包上传到 App Store Connect，手机上装 TestFlight 安装，
-  每次构建 90 天有效，升级也方便
-- 可以推送通知（后台主动问候必须要这个）
-
-**注意**：即使有付费账号，也**不需要上架 App Store**。个人自用、TestFlight 内部测试都可以，
-不违反任何规则。
-
-### TestFlight 路线（有付费账号后）
-
-在 CI 里加签名，需要准备：
-- App Store Connect API Key（Issuer ID / Key ID / .p8 文件）
-- 在 workflow 里用 `apple-actions/import-codesign-certs` + `upload-testflight-build` 这类 action
-- 或者干脆用 **Codemagic**，它对 Flutter 的签名/上传有现成向导，免费额度 500 分钟/月
+**付费开发者账号（$99/年）**：签名 1 年有效，可走 TestFlight，且解锁推送通知
+（后台主动问候需要它）。日常天天用的话这个钱值得花，不需要上架 App Store。
 
 ---
 
-## 第 5 步：真机上必做的设置
+## 第 4 步：手机上要先设置两件事
 
-装好后第一次打开：
+1. **填 API Key**：设置 → 模型
+   - 只用文字聊天：DeepSeek 或 Claude 的 Key
+   - 想语音说话：**必须填 OpenAI Key**（语音识别走 Whisper）
+2. **试听**：设置 → 语音 → 试听，能听到中文语音说明 TTS 正常
 
-1. **麦克风**：允许
-2. **局域网**：允许（后面连机器人要用）
-3. 填 API Key：
-   - 只用文字聊天 → DeepSeek 或 Claude 的 Key 就够
-   - 想语音说话 → 必须填 **OpenAI Key**（语音识别走 Whisper）
-
-试一下：设置页点「试听」，能听到中文语音就说明 TTS 正常。
+然后进入聊天页，按住麦克风说话试试。
 
 ---
 
-## 常见报错
+## 常见问题
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 装完闪退 | 签名过期 | 重新用 Sideloadly 签一次 |
-| 提示"无法验证 App" | 没信任证书 | 设置 → 通用 → VPN与设备管理 → 信任 |
-| 语音没反应 | 没给麦克风权限 / 没填 OpenAI Key | 检查权限和设置页 |
-| 说话后报 401 | Key 填错或额度用完 | 去服务商后台确认 |
-| CI 编译失败 `Pod install` | Podfile 平台版本太低 | 确认 bootstrap 脚本改成了 iOS 15 |
-| CI 报 Xcode 版本不支持 | runner 镜像的 Xcode 太旧 | 换 `macos-26` 或指定 Xcode 26 |
+| Actions 报 Xcode 版本不支持 | runner 的 Xcode 比 iOS 26 旧 | 换 `macos-26` 或指定 Xcode 26 |
+| `pod install` 报部署目标太低 | iOS/Podfile 里的 platform 低于 15.0 | 在 `ios/Podfile` 第一行加 `platform :ios, '15.0'` |
+| 装完闪退 | 签名过期（免费账号 7 天） | 用 Sideloadly 重签一次 |
+| 提示"无法验证 App" | 证书没信任 | 设置 → 通用 → VPN与设备管理 → 信任 |
+| 说话没反应 | 没给麦克风权限 / 没填 OpenAI Key | 检查设置页和系统权限 |
+| 说话后 401 | Key 错或额度用完 | 去服务商后台确认 |
+| `flutter` 命令找不到 | 当前终端是安装前打开的 | 重开终端，或用 `C:\flutter\bin\flutter` |
 
 ---
 
-## 如果以后想连真机调试
+## 第 5 步（可选）：以后要真机调试
 
-需要一台 Mac（借的、云的都行）：
+需要一台 Mac（借的或云 Mac 都行）：
 
 ```bash
-flutter devices          # 看到 iPhone 后
+flutter devices
 flutter run --release
 ```
 
-云 Mac（MacinCloud 之类）通过屏幕共享操作，插线直连不了，但可以用
-`flutter run` + 无线调试（iOS 17 以上支持无线配对）。
+云 Mac（MacinCloud 等）通过屏幕共享操作，不能插线，但可以用 iOS 17+ 的无线调试配对。
 
 ---
 
-## 一句话总结
+## 如果不想用 GitHub
 
-**代码在 Windows 上写，包在 GitHub 的 macOS 机器上出，装到 iPhone 用 Sideloadly 签一次。**
-前期免费能跑通，长期每天用就买个 $99 开发者账号，省掉每周重签和后台通知的限制。
+告诉我，我可以把 App 改成**通过浏览器加到主屏幕的 PWA**，
+那样现在这台 Windows 就能构建、局域网起个服务、手机 Safari 打开就能用。
+代价是要改存储层（sqflite 不支持 web）和录音格式，功能会比原生版少一点。

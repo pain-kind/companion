@@ -5,6 +5,19 @@
 这套代码是**可运行的骨架**：核心链路（语音输入 → 大模型 → 语音播报 → 记忆更新 → 硬件指令）全部打通，
 云端 TTS、真机 MQTT、语音唤醒留在明确标注的扩展点上。
 
+## 本机验证结果（2026-11-28）
+
+```
+flutter 3.50.1 / dart 3.14.0 / git 2.56.1   ✅ 已安装
+flutter pub get                             ✅ 98 个依赖
+flutter analyze                             ✅ No issues found!
+flutter test                                ✅ 4/4 通过
+ios/ 工程                                   ✅ 已生成（bundle id com.private.companion，iOS 15+）
+```
+
+只剩「编译成 ipa」这一步必须在 macOS 上做，流程见
+[docs/02-build-windows-to-iphone.md](docs/02-build-windows-to-iphone.md)。
+
 ---
 
 ## 现在能做到什么
@@ -45,8 +58,10 @@ E:\app
 │  └─ ui/                       4 个 Tab + 引导页
 ├─ test/response_parser_test.dart
 ├─ scripts/
-│  ├─ install-toolchain.ps1      装 Git + Flutter SDK（Windows）
-│  └─ bootstrap.ps1              生成 ios/ android/ 平台目录并补权限
+│  ├─ install-toolchain.ps1      装 Git + Flutter SDK（国内镜像）
+│  ├─ bootstrap.ps1              生成 ios/ android/ 平台目录并补权限
+│  ├─ verify.ps1                 pub get + analyze + test 一把跑
+│  └─ push-to-github.ps1         推到 GitHub 触发 macOS 构建
 ├─ .github/workflows/ios-build.yml  Windows 上出 iOS 包用
 └─ docs/
    ├─ 01-overview.md             缺漏检查、架构、数据流、里程碑
@@ -57,17 +72,20 @@ E:\app
 
 ## 快速开始（Windows）
 
+工具链已经装好了（Flutter 在 `C:\flutter`，Git 在 `C:\Program Files\Git`）。
+这台机器只有 Windows PowerShell 5.1，**没有 pwsh**，脚本一律这样跑：
+
 ```powershell
-# 1. 装 Flutter SDK，把 flutter\bin 加进 PATH，然后：
 cd E:\app
-pwsh -File scripts\bootstrap.ps1
 
-# 2. 检查 + 跑测试
-flutter analyze
-flutter test
+# 重新验证一遍（analyze + test）
+powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 
-# 3. 想装到 iPhone：见 docs\02-build-windows-to-iphone.md
+# 推到 GitHub，让 macOS 机器编译出 ipa
+powershell -ExecutionPolicy Bypass -File scripts\push-to-github.ps1 -RepoUrl https://github.com/你的用户名/companion.git
 ```
+
+装到 iPhone 的完整流程见 [docs/02-build-windows-to-iphone.md](docs/02-build-windows-to-iphone.md)。
 
 ## 配置
 
