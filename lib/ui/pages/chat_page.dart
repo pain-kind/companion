@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/app_settings.dart';
+import '../../models/chat_message.dart';
+import '../../models/scene_mode.dart';
+import '../../state/chat_controller.dart';
+import '../../state/settings_controller.dart';
+import '../widgets/message_bubble.dart';
+
+class ChatPage extends ConsumerStatefulWidget {
+  const ChatPage({super.key});
+
+  @override
+  ConsumerState<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends ConsumerState<ChatPage> {
+  final TextEditingController _text = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent + 120,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<void> _send() async {
+    final String text = _text.text.trim();
+    if (text.isEmpty) return;
+    _text.clear();
+    await ref.read(chatProvider.notifier).sendText(text);
+    _scrollToBottom();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ChatState state = ref.watch(chatProvider);
+    final AppSettings settings = ref.watch(settingsProvider);
+
+    ref.listen<ChatState>(chatProvider, (ChatState? prev, ChatState next) {
+      if (prev == null) return;
+      if (prev.messages.length != next.messages.length) {
+        _scrollToBottom();
+      }
+    });
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(settings.aiName, style: const TextStyle(fontSize: 17)),
+            Text(
+              '${settings.scene.emoji} ${settings.scene.label}',
+              style: const TextStyle(fontSize: 11, color: Colors.black54),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          PopupMenuButton<SceneMode>(
+            icon: const Icon(Icons.tune),
+            tooltip: '切换场景',
+            onSelected: (SceneMode scene) =>
+                ref.read(settingsProvider.notifier).switchScene(scene),
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<SceneMode>>[
+              ...SceneMode.values.map(
+                (SceneMode s) => PopupMenuItem<SceneMode>(
+                  value: s,
+                  child: Text('${s.emoji}  ${s.label}'),
+                ),
+              ),
+            ],
+          ),
+          IconButton(
+            tooltip: '让 TA 先说一句',
+            icon: const Icon(Icons.waving_hand_outlined),
+            onPressed: () =>
+                ref.read(chatProvider.notifier).triggerProactiveGreeting(),
+          ),
+          IconButton(
+            tooltip: '停止播报',
+            icon: const Icon(Icons.volume_off),
+            onPressed: () => ref.read(chatProvider.notifier).stopSpeaking(),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: <Widget>[
+            if (state.error != null) _errorBanner(state.error!),
+            Expanded(
+              child: state.messages.isEmpty
+                  ? _emptyState(settings)
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      itemCount: state.messages.length,
+                      itemBuilder: (BuildContext context, int index) {
+                        final ChatMessage message = state.messages[index];
+                        return MessageBubble(message: message);
+                      },
+                    ),
+            ),
+            if (state.recording) _recordingBanner(),
+            if (state.busy) const LinearProgressIndicator(minHeight: 2),
+            _composer(state),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState(AppSettings settings) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('🌤', style: TextStyle(fontSize: 40)),
+            const SizedBox(height: 12),
+            Text(
+              '和 ${settings.aiName} 说点什么吧',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '按下面的麦克风说话，或者直接打字。',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorBanner(String message) {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFFFFEDEA),
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.error_outline, size: 18, color: Color(0xFFB3412F)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFFB3412F)),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 16),
+            onPressed: () => ref.read(chatProvider.notifier).clearError(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _recordingBanner() {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFFFFF1F4),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(Icons.mic, size: 16, color: Color(0xFFC2476A)),
+          SizedBox(width: 6),
+          Text(
+            '正在听… 再点一次麦克风发送',
+            style: TextStyle(fontSize: 12.5, color: Color(0xFFC2476A)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _composer(ChatState state) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFF3E7E5))),
+      ),
+      child: Row(
+        children: <Widget>[
+          IconButton.filledTonal(
+            iconSize: 26,
+            onPressed: state.busy
+                ? null
+                : () {
+                    if (state.recording) {
+                      ref.read(chatProvider.notifier).stopRecordingAndSend();
+                    } else {
+                      ref.read(chatProvider.notifier).startRecording();
+                    }
+                  },
+            icon: Icon(state.recording ? Icons.stop : Icons.mic),
+            style: IconButton.styleFrom(
+              backgroundColor: state.recording
+                  ? const Color(0xFFC2476A)
+                  : const Color(0xFFF8E7EA),
+              foregroundColor: state.recording ? Colors.white : Colors.black87,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _text,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              decoration: InputDecoration(
+                hintText: '说点什么…',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF7F3F2),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: state.busy ? null : _send,
+            icon: const Icon(Icons.send_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,87 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/app_settings.dart';
+import '../models/persona.dart';
+import '../models/scene_mode.dart';
+import '../services/storage_service.dart';
+
+class SettingsController extends StateNotifier<AppSettings> {
+  SettingsController(this._ref)
+      : super(StorageService.instance.loadSettings());
+
+  final Ref _ref;
+
+  Future<void> update(AppSettings next) async {
+    state = next;
+    await StorageService.instance.saveSettings(next);
+  }
+
+  Future<void> patch({
+    bool? onboardingDone,
+    String? aiName,
+    String? userName,
+    Persona? persona,
+    String? presetId,
+    LlmProvider? provider,
+    String? model,
+    bool? autoSpeak,
+    double? ttsRate,
+    double? ttsPitch,
+    bool? proactiveEnabled,
+    String? wakeWord,
+    bool? hasRobot,
+    String? customBasePrompt,
+  }) {
+    return update(
+      state.copyWith(
+        onboardingDone: onboardingDone,
+        aiName: aiName,
+        userName: userName,
+        persona: persona,
+        presetId: presetId,
+        provider: provider,
+        model: model,
+        autoSpeak: autoSpeak,
+        ttsRate: ttsRate,
+        ttsPitch: ttsPitch,
+        proactiveEnabled: proactiveEnabled,
+        wakeWord: wakeWord,
+        hasRobot: hasRobot,
+        customBasePrompt: customBasePrompt,
+      ),
+    );
+  }
+
+  /// 手动拖动滑条后不再属于任何预设模板
+  Future<void> updatePersona(Persona persona) {
+    return update(state.copyWith(persona: persona, presetId: ''));
+  }
+
+  Future<void> applyPreset(PersonaPreset preset) {
+    return update(
+      state.copyWith(persona: preset.persona, presetId: preset.id),
+    );
+  }
+
+  Future<void> switchScene(SceneMode scene) {
+    return update(state.copyWith(scene: scene));
+  }
+
+  Future<void> saveApiKey(String value) async {
+    await StorageService.instance.writeApiKey(state.provider, value);
+    _ref.invalidate(apiKeyProvider);
+  }
+}
+
+final StateNotifierProvider<SettingsController, AppSettings> settingsProvider =
+    StateNotifierProvider<SettingsController, AppSettings>(
+  (Ref ref) => SettingsController(ref),
+);
+
+/// 当前 provider 对应的 Key 是否已保存（用于设置页提示）
+final AutoDisposeFutureProvider<String> apiKeyProvider =
+    FutureProvider.autoDispose<String>((Ref ref) async {
+  final LlmProvider provider =
+      ref.watch(settingsProvider.select((AppSettings s) => s.provider));
+  return StorageService.instance.readApiKey(provider);
+});

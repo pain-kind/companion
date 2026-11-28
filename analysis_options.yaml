@@ -1,0 +1,16 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - ios/**
+    - android/**
+  errors:
+    # Flutter 3.50 把 package:flutter/material.dart 标记为弃用，
+    # 建议迁移到 package:material_ui/material_ui.dart。
+    # 目前两个包都可用，先不迁移，等 material_ui 稳定后统一替换。
+    deprecated_member_use: ignore
+
+linter:
+  rules:
+    avoid_print: false

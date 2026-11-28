@@ -1,0 +1,52 @@
+name: build-ios-ipa
+
+# 在 Windows 上开发时，用 GitHub 的 macOS 机器出 iOS 包。
+# 产出是「未签名 .ipa」，需要自己用 Sideloadly / AltStore 用 Apple ID 签名安装。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # iPhone 上是 iOS 26.x，需要用 Xcode 26（iOS 26 SDK）打包。
+    # 如果 macos-26 这个标签还不存在，改成 macos-15 并看 docs\02 里的备选做法。
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 拉依赖
+        run: flutter pub get
+
+      - name: 静态检查
+        run: flutter analyze --no-fatal-infos
+
+      - name: 单元测试
+        run: flutter test
+
+      - name: 编译（不签名）
+        run: flutter build ios --release --no-codesign
+
+      - name: 打包成 ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r companion-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-unsigned-ipa
+          path: companion-unsigned.ipa
+          retention-days: 30
