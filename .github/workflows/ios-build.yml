@@ -19,7 +19,7 @@ jobs:
       - name: 选择 Xcode
         run: |
           ls /Applications | grep -i xcode || true
-          sudo xcode-select -s /Applications/Xcode_shturl.app
+          sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
       - uses: subosito/flutter-action@v2
