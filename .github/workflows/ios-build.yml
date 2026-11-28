@@ -12,14 +12,14 @@ jobs:
   build:
     # iPhone 上是 iOS 26.x，需要用 Xcode 26（iOS 26 SDK）打包。
     # 如果 macos-26 这个标签还不存在，改成 macos-15 并看 docs\02 里的备选做法。
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       - name: 选择 Xcode
         run: |
           ls /Applications | grep -i xcode || true
-          sudo xcode-select -s /Applications/Xcode.app
+          sudo xcode-select -s /Applications/Xcode_26.app
           xcodebuild -version
 
       - uses: subosito/flutter-action@v2
