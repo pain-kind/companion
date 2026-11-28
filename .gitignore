@@ -26,3 +26,6 @@ ios/Flutter/ephemeral/
 # 本机配置（含密钥，务必不要提交）
 .env
 *.local.json
+
+# 构建产物下载目录
+dist/
