@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/app_settings.dart';
@@ -49,6 +50,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final ChatState state = ref.watch(chatProvider);
     final AppSettings settings = ref.watch(settingsProvider);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
 
     ref.listen<ChatState>(chatProvider, (ChatState? prev, ChatState next) {
       if (prev == null) return;
@@ -65,7 +67,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             Text(settings.aiName, style: const TextStyle(fontSize: 17)),
             Text(
               '${settings.scene.emoji} ${settings.scene.label}',
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -110,7 +112,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       itemCount: state.messages.length,
                       itemBuilder: (BuildContext context, int index) {
                         final ChatMessage message = state.messages[index];
-                        return MessageBubble(message: message);
+                        return MessageBubble(
+                          message: message,
+                          onLongPress: () {
+                            Clipboard.setData(
+                              ClipboardData(text: message.text),
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('已复制这句话'),
+                                duration: Duration(seconds: 1),
+                              ),
+                            );
+                          },
+                        );
                       },
                     ),
             ),
@@ -124,6 +139,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _emptyState(AppSettings settings) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -138,8 +154,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
             const SizedBox(height: 6),
             Text(
-              '按下面的麦克风说话，或者直接打字。',
-              style: Theme.of(context).textTheme.bodySmall,
+              '按下面的麦克风说话，或者直接打字。\n问知识、问怎么做、让 TA 帮忙都可以。',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
           ],
@@ -149,18 +165,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _errorBanner(String message) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      color: const Color(0xFFFFEDEA),
+      color: scheme.errorContainer,
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.error_outline, size: 18, color: Color(0xFFB3412F)),
+          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFFB3412F)),
+              style: TextStyle(fontSize: 12.5, color: scheme.onErrorContainer),
             ),
           ),
           IconButton(
@@ -173,18 +190,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _recordingBanner() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      color: const Color(0xFFFFF1F4),
+      color: scheme.primaryContainer,
       padding: const EdgeInsets.symmetric(vertical: 10),
-      child: const Row(
+      child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Icon(Icons.mic, size: 16, color: Color(0xFFC2476A)),
-          SizedBox(width: 6),
+          Icon(Icons.mic, size: 16, color: scheme.onPrimaryContainer),
+          const SizedBox(width: 6),
           Text(
             '正在听… 再点一次麦克风发送',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFFC2476A)),
+            style: TextStyle(fontSize: 12.5, color: scheme.onPrimaryContainer),
           ),
         ],
       ),
@@ -192,11 +210,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _composer(ChatState state) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFF3E7E5))),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       child: Row(
         children: <Widget>[
@@ -213,10 +232,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   },
             icon: Icon(state.recording ? Icons.stop : Icons.mic),
             style: IconButton.styleFrom(
-              backgroundColor: state.recording
-                  ? const Color(0xFFC2476A)
-                  : const Color(0xFFF8E7EA),
-              foregroundColor: state.recording ? Colors.white : Colors.black87,
+              backgroundColor:
+                  state.recording ? scheme.error : scheme.secondaryContainer,
+              foregroundColor: state.recording
+                  ? scheme.onError
+                  : scheme.onSecondaryContainer,
             ),
           ),
           const SizedBox(width: 8),
@@ -235,7 +255,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   vertical: 12,
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF7F3F2),
+                fillColor: scheme.surfaceContainerHigh,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(22),
                   borderSide: BorderSide.none,

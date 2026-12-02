@@ -43,6 +43,8 @@ class StorageService {
     await _secure.deleteAll();
   }
 
+  // ---------------- 密钥 ----------------
+
   String _keyName(LlmProvider provider) => 'llm_key_${provider.name}';
 
   Future<String> readApiKey(LlmProvider provider) async {
@@ -50,13 +52,50 @@ class StorageService {
   }
 
   Future<void> writeApiKey(LlmProvider provider, String value) async {
+    await writeKey(_keyName(provider), value);
+  }
+
+  /// 语音识别用的 Key（硅基流动 / OpenAI / 自建）
+  Future<String> readAsrKey() => readKey('asr_key');
+
+  Future<void> writeAsrKey(String value) => writeKey('asr_key', value);
+
+  /// 云端语音合成用的 Key
+  Future<String> readTtsKey() => readKey('tts_key');
+
+  Future<void> writeTtsKey(String value) => writeKey('tts_key', value);
+
+  Future<String> readKey(String name) async {
+    return await _secure.read(key: name) ?? '';
+  }
+
+  Future<void> writeKey(String name, String value) async {
     if (value.trim().isEmpty) {
-      await _secure.delete(key: _keyName(provider));
+      await _secure.delete(key: name);
     } else {
-      await _secure.write(key: _keyName(provider), value: value.trim());
+      await _secure.write(key: name, value: value.trim());
     }
   }
 
-  /// Whisper 语音识别复用 OpenAI 的 Key
-  Future<String> readAsrKey() => readApiKey(LlmProvider.openai);
+  // ---------------- 用量统计 ----------------
+
+  static const String _usageKey = 'usage_stats_v1';
+
+  Map<String, int> loadUsage() {
+    final String? raw = _prefs.getString(_usageKey);
+    if (raw == null || raw.isEmpty) return <String, int>{};
+    try {
+      final Map<String, dynamic> decoded =
+          jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map(
+        (String k, dynamic v) => MapEntry<String, int>(k, (v as num).toInt()),
+      );
+    } catch (_) {
+      return <String, int>{};
+    }
+  }
+
+  Future<void> saveUsage(Map<String, int> usage) async {
+    await _prefs.setString(_usageKey, jsonEncode(usage));
+  }
 }

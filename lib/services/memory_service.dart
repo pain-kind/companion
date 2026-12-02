@@ -222,14 +222,14 @@ class MemoryService {
       transcript.writeln('${m.isUser ? '用户' : 'AI'}：${m.text}');
     }
 
-    final String raw = await llm.complete(
+    final LlmResult result = await llm.complete(
       systemPrompt: '你是对话摘要助手。把一天的聊天压缩成不超过 120 字的摘要，'
           '保留用户提到的事实、情绪和待办，不要评论，不要输出标签。只输出摘要正文。',
       history: const <ChatMessage>[],
       userText: transcript.toString(),
       model: model,
     );
-    final String summary = raw.trim();
+    final String summary = result.text.trim();
     if (summary.isEmpty) return null;
     await saveSummary(dayKeyValue, summary);
     return summary;

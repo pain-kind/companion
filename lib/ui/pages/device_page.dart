@@ -33,8 +33,11 @@ class DevicePage extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: <Color>[Color(0xFFEDE7FF), Color(0xFFF6F1FF)],
+              gradient: LinearGradient(
+                colors: <Color>[
+                  Theme.of(context).colorScheme.tertiaryContainer,
+                  Theme.of(context).colorScheme.surfaceContainerHigh,
+                ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),

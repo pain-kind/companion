@@ -19,6 +19,7 @@ import '../services/tts_service.dart';
 import 'device_controller.dart';
 import 'providers.dart';
 import 'settings_controller.dart';
+import 'usage_controller.dart';
 
 class ChatState {
   const ChatState({
@@ -180,7 +181,8 @@ class ChatController extends StateNotifier<ChatState> {
 
     try {
       // 2. 组装提示词
-      final List<MemoryItem> memories = await _memory.listMemories();
+      // 长期记忆只取最近的 40 条：全量塞进提示词会让模型抓不住重点，还会挤占上下文
+      final List<MemoryItem> memories = await _memory.listMemories(limit: 40);
       final List<String> summaries = await _memory.recentSummaries();
       final String systemPrompt = PromptBuilder.build(
         settings: settings,
@@ -194,20 +196,29 @@ class ChatController extends StateNotifier<ChatState> {
       final LlmService llm = buildLlmService(
         provider: settings.provider,
         apiKey: apiKey,
+        baseUrl: settings.effectiveBaseUrl,
       );
       final List<ChatMessage> recentHistory =
           history.length > 20 ? history.sublist(history.length - 20) : history;
-      final String raw = await llm.complete(
+      final LlmResult result = await llm.complete(
         systemPrompt: systemPrompt,
         history: recentHistory,
         userText: userText,
         model: settings.effectiveModel,
       );
 
-      // 4. 解析控制标签
-      final ParsedReply reply = ResponseParser.parse(raw);
+      // 4. 记用量
+      unawaited(
+        _ref.read(usageServiceProvider).record(
+              promptTokens: result.promptTokens,
+              completionTokens: result.completionTokens,
+            ),
+      );
 
-      // 5. 更新记忆：先归档被纠正的旧内容，再写入新内容
+      // 5. 解析控制标签
+      final ParsedReply reply = ResponseParser.parse(result.text);
+
+      // 6. 更新记忆：先归档被纠正的旧内容，再写入新内容
       for (final String archived in reply.archivedMemories) {
         await _memory.archiveMemory(archived);
       }
@@ -215,14 +226,14 @@ class ChatController extends StateNotifier<ChatState> {
         await _memory.upsertMemory(added);
       }
 
-      // 6. 下发硬件指令（未连接设备时静默丢弃）
+      // 7. 下发硬件指令（未连接设备时静默丢弃）
       if (settings.hasRobot && reply.hardwareCommands.isNotEmpty) {
         for (final HardwareCommand command in reply.hardwareCommands) {
           await _ref.read(deviceProvider.notifier).send(command);
         }
       }
 
-      // 7. 落 AI 消息
+      // 8. 落 AI 消息
       final String speech = reply.speech.trim().isEmpty ? '嗯……' : reply.speech;
       final ChatMessage assistantMessage = ChatMessage(
         id: _uuid.v4(),
@@ -238,14 +249,23 @@ class ChatController extends StateNotifier<ChatState> {
         busy: false,
       );
       await _memory.saveMessage(assistantMessage);
+      _ref.invalidate(usageProvider);
 
-      // 8. 语音播报
+      // 9. 语音播报
       if (settings.autoSpeak) {
+        final String ttsKey = await StorageService.instance.readTtsKey();
         await _tts.speak(
-          speech,
-          emotion: reply.emotion,
-          baseRate: settings.ttsRate,
-          basePitch: settings.ttsPitch,
+          TtsRequest(
+            text: speech,
+            emotion: reply.emotion,
+            engine: settings.ttsEngine,
+            baseUrl: settings.ttsBaseUrl,
+            apiKey: ttsKey,
+            model: settings.ttsModel,
+            voice: settings.ttsVoice,
+            rate: settings.ttsRate,
+            pitch: settings.ttsPitch,
+          ),
         );
       }
     } catch (error) {
@@ -274,8 +294,13 @@ class ChatController extends StateNotifier<ChatState> {
     if (!state.recording) return;
     state = state.copyWith(recording: false, busy: true);
     try {
+      final AppSettings settings = _ref.read(settingsProvider);
       final String apiKey = await StorageService.instance.readAsrKey();
-      final String? text = await _asr.stopAndTranscribe(apiKey: apiKey);
+      final String? text = await _asr.stopAndTranscribe(
+        apiKey: apiKey,
+        baseUrl: settings.asrBaseUrl,
+        model: settings.asrModel,
+      );
       if (!mounted) return;
       state = state.copyWith(busy: false);
       if (text != null && text.trim().isNotEmpty) {
@@ -313,6 +338,7 @@ class ChatController extends StateNotifier<ChatState> {
       final LlmService llm = buildLlmService(
         provider: settings.provider,
         apiKey: apiKey,
+        baseUrl: settings.effectiveBaseUrl,
       );
       final List<String> pending = await _memory.daysMissingSummary();
       for (final String day in pending) {

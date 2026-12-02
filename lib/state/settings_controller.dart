@@ -4,10 +4,10 @@ import '../models/app_settings.dart';
 import '../models/persona.dart';
 import '../models/scene_mode.dart';
 import '../services/storage_service.dart';
+import 'usage_controller.dart';
 
 class SettingsController extends StateNotifier<AppSettings> {
-  SettingsController(this._ref)
-      : super(StorageService.instance.loadSettings());
+  SettingsController(this._ref) : super(StorageService.instance.loadSettings());
 
   final Ref _ref;
 
@@ -24,6 +24,7 @@ class SettingsController extends StateNotifier<AppSettings> {
     String? presetId,
     LlmProvider? provider,
     String? model,
+    String? baseUrl,
     bool? autoSpeak,
     double? ttsRate,
     double? ttsPitch,
@@ -31,6 +32,20 @@ class SettingsController extends StateNotifier<AppSettings> {
     String? wakeWord,
     bool? hasRobot,
     String? customBasePrompt,
+    String? themeMode,
+    int? accentColor,
+    String? asrPresetId,
+    String? asrBaseUrl,
+    String? asrModel,
+    String? ttsEngine,
+    String? ttsPresetId,
+    String? ttsBaseUrl,
+    String? ttsModel,
+    String? ttsVoice,
+    String? customPersonaName,
+    String? customPersonaText,
+    bool? useCustomPersona,
+    bool? webSearchEnabled,
   }) {
     return update(
       state.copyWith(
@@ -41,6 +56,7 @@ class SettingsController extends StateNotifier<AppSettings> {
         presetId: presetId,
         provider: provider,
         model: model,
+        baseUrl: baseUrl,
         autoSpeak: autoSpeak,
         ttsRate: ttsRate,
         ttsPitch: ttsPitch,
@@ -48,6 +64,20 @@ class SettingsController extends StateNotifier<AppSettings> {
         wakeWord: wakeWord,
         hasRobot: hasRobot,
         customBasePrompt: customBasePrompt,
+        themeMode: themeMode,
+        accentColor: accentColor,
+        asrPresetId: asrPresetId,
+        asrBaseUrl: asrBaseUrl,
+        asrModel: asrModel,
+        ttsEngine: ttsEngine,
+        ttsPresetId: ttsPresetId,
+        ttsBaseUrl: ttsBaseUrl,
+        ttsModel: ttsModel,
+        ttsVoice: ttsVoice,
+        customPersonaName: customPersonaName,
+        customPersonaText: customPersonaText,
+        useCustomPersona: useCustomPersona,
+        webSearchEnabled: webSearchEnabled,
       ),
     );
   }
@@ -59,8 +89,28 @@ class SettingsController extends StateNotifier<AppSettings> {
 
   Future<void> applyPreset(PersonaPreset preset) {
     return update(
-      state.copyWith(persona: preset.persona, presetId: preset.id),
+      state.copyWith(
+        persona: preset.persona,
+        presetId: preset.id,
+        useCustomPersona: false,
+      ),
     );
+  }
+
+  /// 切换到用户自己写的人设
+  Future<void> enableCustomPersona(String name, String text) {
+    return update(
+      state.copyWith(
+        customPersonaName: name,
+        customPersonaText: text,
+        useCustomPersona: true,
+        presetId: '',
+      ),
+    );
+  }
+
+  Future<void> disableCustomPersona() {
+    return update(state.copyWith(useCustomPersona: false));
   }
 
   Future<void> switchScene(SceneMode scene) {
@@ -70,6 +120,16 @@ class SettingsController extends StateNotifier<AppSettings> {
   Future<void> saveApiKey(String value) async {
     await StorageService.instance.writeApiKey(state.provider, value);
     _ref.invalidate(apiKeyProvider);
+  }
+
+  Future<void> saveAsrKey(String value) async {
+    await StorageService.instance.writeAsrKey(value);
+    _ref.invalidate(asrKeyProvider);
+  }
+
+  Future<void> saveTtsKey(String value) async {
+    await StorageService.instance.writeTtsKey(value);
+    _ref.invalidate(ttsKeyProvider);
   }
 }
 

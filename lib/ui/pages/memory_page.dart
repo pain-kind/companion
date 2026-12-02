@@ -51,13 +51,15 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
                         .where((MemoryItem i) => i.category == _filter)
                         .toList();
                 if (filtered.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.only(top: 48),
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 48),
                     child: Center(
                       child: Text(
                         '这里还是空的。\n聊着聊着，TA 会自己记住你说过的事。',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.black45),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   );
@@ -99,8 +101,11 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: <Color>[Color(0xFFFFE3E9), Color(0xFFFFF4EC)],
+        gradient: LinearGradient(
+          colors: <Color>[
+            Theme.of(context).colorScheme.primaryContainer,
+            Theme.of(context).colorScheme.secondaryContainer,
+          ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -147,12 +152,13 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
   }
 
   Widget _memoryCard(MemoryItem item) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF1E6E4)),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),

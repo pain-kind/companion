@@ -177,12 +177,14 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: selected ? const Color(0xFFFDE4EA) : Colors.white,
+                      color: selected
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : Theme.of(context).colorScheme.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: selected
                             ? Theme.of(context).colorScheme.primary
-                            : const Color(0xFFEFE2E2),
+                            : Theme.of(context).colorScheme.outlineVariant,
                         width: selected ? 1.6 : 1,
                       ),
                     ),
