@@ -92,6 +92,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 40),
         children: <Widget>[
+          _setupBanner(settings),
           _identityCard(actions),
           _appearanceCard(settings, actions),
           _personaCard(settings, actions),
@@ -259,6 +260,61 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   // ---------------- 各个卡片 ----------------
+
+  /// 缺 Key 时的提醒，装完第一眼就知道还要配什么
+  Widget _setupBanner(AppSettings settings) {
+    final String apiKey = ref.watch(apiKeyProvider).valueOrNull ?? '';
+    final String asrKey = ref.watch(asrKeyProvider).valueOrNull ?? '';
+    final String ttsKey = ref.watch(ttsKeyProvider).valueOrNull ?? '';
+
+    final List<String> tips = <String>[];
+    if (apiKey.isEmpty) {
+      tips.add('还没填模型 API Key，现在聊不起来');
+    }
+    if (asrKey.isEmpty) {
+      tips.add('语音识别还没配 Key，按麦克风会失败（下面是「语音识别」）');
+    }
+    if (settings.ttsEngine == 'cloud' && ttsKey.isEmpty) {
+      tips.add('云端音色还没配 Key，会自动退回系统音色');
+    }
+    if (tips.isEmpty) return const SizedBox.shrink();
+
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '还差几步就能用',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSecondaryContainer,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ...tips.map(
+            (String tip) => Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '· $tip',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _identityCard(SettingsController actions) {
     return _cardShell(
@@ -466,6 +522,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       children: <Widget>[
         const SizedBox(height: 6),
         DropdownButtonFormField<LlmProvider>(
+          key: ValueKey<String>('provider_${settings.provider.name}'),
           initialValue: settings.provider,
           decoration: const InputDecoration(
             labelText: '服务商',
@@ -545,6 +602,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         if (cloud) ...<Widget>[
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            key: ValueKey<String>('tts_preset_${settings.ttsPresetId}'),
             initialValue: settings.ttsPresetId,
             decoration: const InputDecoration(
               labelText: '服务',
@@ -577,6 +635,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: DropdownButtonFormField<String>(
+                key: ValueKey<String>('tts_voice_${settings.ttsVoice}'),
                 initialValue: settings.ttsVoice,
                 decoration: const InputDecoration(
                   labelText: '音色',
@@ -670,6 +729,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       children: <Widget>[
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
+          key: ValueKey<String>('asr_preset_${settings.asrPresetId}'),
           initialValue: settings.asrPresetId,
           decoration: const InputDecoration(
             labelText: '服务',
