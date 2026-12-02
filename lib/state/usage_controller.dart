@@ -18,6 +18,6 @@ final FutureProvider<UsageStats> usageProvider =
 final FutureProvider<String> asrKeyProvider =
     FutureProvider<String>((Ref ref) => StorageService.instance.readAsrKey());
 
-/// 语音合成 Key 是否存在
+/// 语音合成 Key 是否已配置（识别和播报共用一个 Key 也算已配置）
 final FutureProvider<String> ttsKeyProvider =
-    FutureProvider<String>((Ref ref) => StorageService.instance.readTtsKey());
+    FutureProvider<String>((Ref ref) => StorageService.instance.readVoiceKey());

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -40,8 +41,9 @@ class TtsRequest {
 
 /// 语音合成：系统音色做兜底，云端音色做主力。
 ///
-/// 云端走 OpenAI 兼容的 /audio/speech（硅基流动的 CosyVoice2 支持预设音色
-/// 和自己克隆的音色），失败时自动退回系统音色，不会让对话卡住。
+/// 云端走 OpenAI 兼容的 /audio/speech（硅基流动 CosyVoice2 支持 8 个预设音色
+/// 和自己克隆的音色）。任何一步失败都会记在 [lastError] 里，让界面能显示出来，
+/// 而不是悄悄退回系统音色。
 class TtsService {
   TtsService() {
     _tts.setCompletionHandler(() => _speaking = false);
@@ -58,6 +60,9 @@ class TtsService {
   bool _speaking = false;
   bool _initialized = false;
   String? _lastCloudFile;
+
+  /// 最近一次云端播报失败的原因，成功时为 null
+  String? lastError;
 
   bool get isSpeaking => _speaking;
 
@@ -90,24 +95,29 @@ class TtsService {
     }
   }
 
-  /// 播报一段话。云端失败会自动降级到系统音色。
+  /// 播报一段话。云端失败会自动降级到系统音色，并把原因写进 [lastError]。
   Future<void> speak(TtsRequest request) async {
     final String text = request.text.trim();
     if (text.isEmpty) return;
+    lastError = null;
 
     final (double rateFactor, double pitchFactor) =
         ResponseParser.emotionProsody(request.emotion);
     final double rate = (request.rate * rateFactor).clamp(0.1, 1.0);
     final double pitch = (request.pitch * pitchFactor).clamp(0.5, 2.0);
 
-    if (request.isCloud && request.apiKey.trim().isNotEmpty) {
-      final bool ok = await _speakCloud(
-        request: request,
-        text: text,
-        speed: (rate * 2.0).clamp(0.25, 4.0),
-      );
-      if (ok) return;
-      debugPrint('云端音色失败，改用系统音色');
+    if (request.isCloud) {
+      if (request.apiKey.trim().isEmpty) {
+        lastError = '云端音色没有 Key，已用系统音色。去「设置 → 语音播报」填 Key。';
+      } else {
+        final String? error = await _speakCloud(
+          request: request,
+          text: text,
+          speed: (rate * 2.0).clamp(0.25, 4.0),
+        );
+        if (error == null) return;
+        lastError = '$error 已退回系统音色。';
+      }
     }
 
     await _speakSystem(text: text, rate: rate, pitch: pitch);
@@ -129,20 +139,19 @@ class TtsService {
     }
   }
 
-  Future<bool> _speakCloud({
+  /// 返回 null 表示成功，否则返回失败原因
+  Future<String?> _speakCloud({
     required TtsRequest request,
     required String text,
     required double speed,
   }) async {
-    final String root = request.baseUrl.endsWith('/')
-        ? request.baseUrl.substring(0, request.baseUrl.length - 1)
-        : request.baseUrl;
+    final String root = _root(request.baseUrl);
     try {
       final http.Response response = await http
           .post(
             Uri.parse('$root/audio/speech'),
             headers: <String, String>{
-              'Authorization': 'Bearer ${request.apiKey}',
+              'Authorization': 'Bearer ${request.apiKey.trim()}',
               'Content-Type': 'application/json',
             },
             body: _speechBody(
@@ -155,15 +164,26 @@ class TtsService {
           .timeout(const Duration(seconds: 60));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        debugPrint('云端 TTS 失败 ${response.statusCode}: '
-            '${response.body.length > 200 ? response.body.substring(0, 200) : response.body}');
-        return false;
+        final String detail = _short(response.statusCode, response.bodyBytes);
+        debugPrint('云端 TTS 失败 $detail');
+        return '云端音色请求失败（$detail）';
       }
       final String contentType =
           response.headers['content-type']?.toLowerCase() ?? '';
       if (contentType.contains('json')) {
-        debugPrint('云端 TTS 返回了 JSON 而不是音频: ${response.body}');
-        return false;
+        final String detail = _short(response.statusCode, response.bodyBytes);
+        debugPrint('云端 TTS 返回 JSON: $detail');
+        return '云端音色返回的不是音频（$detail）';
+      }
+      if (response.bodyBytes.length < 512) {
+        return '云端音色返回的音频太小（${response.bodyBytes.length} 字节）';
+      }
+
+      // 先停掉系统播报，避免两路音频抢占 AVAudioSession
+      try {
+        await _tts.stop();
+      } catch (_) {
+        // 忽略
       }
 
       final Directory dir = await getTemporaryDirectory();
@@ -174,10 +194,15 @@ class TtsService {
       await File(file).writeAsBytes(response.bodyBytes);
 
       _speaking = true;
-      await _player.stop();
-      await _player.setFilePath(file);
-      // 播完再返回，避免上层叠音
-      await _player.play();
+      try {
+        await _player.stop();
+        await _player.setFilePath(file);
+        await _player.play();
+      } catch (error) {
+        _speaking = false;
+        debugPrint('云端音频播放失败: $error');
+        return '云端音色下载成功但播放失败（$error）';
+      }
       _speaking = false;
 
       final String? previous = _lastCloudFile;
@@ -189,12 +214,108 @@ class TtsService {
           // 忽略
         }
       }
-      return true;
+      return null;
     } catch (error) {
       debugPrint('云端 TTS 异常: $error');
       _speaking = false;
-      return false;
+      return '云端音色请求异常（$error）';
     }
+  }
+
+  /// 设置页的「语音诊断」：逐步跑一遍，把每一步的真实结果返回到界面上
+  Future<List<String>> diagnose(TtsRequest request) async {
+    final List<String> lines = <String>[];
+    lines.add('引擎：${request.isCloud ? '云端音色' : '系统音色'}');
+    lines.add('接口：${_root(request.baseUrl)}/audio/speech');
+    lines.add('模型：${request.model}');
+    lines.add('音色：${request.voice}');
+    lines.add('Key：${request.apiKey.trim().isEmpty ? '未填写' : '已填写（${request.apiKey.trim().length} 位）'}');
+
+    if (!request.isCloud) {
+      lines.add('当前是系统音色，改音色需要先切到「云端音色」。');
+      await _speakSystem(text: request.text, rate: request.rate, pitch: request.pitch);
+      lines.add('系统音色已播报（能听到声音就说明 TTS 正常）');
+      return lines;
+    }
+    if (request.apiKey.trim().isEmpty) {
+      lines.add('❌ 没有 Key，无法请求云端音色');
+      return lines;
+    }
+
+    final String root = _root(request.baseUrl);
+    try {
+      final http.Response response = await http
+          .post(
+            Uri.parse('$root/audio/speech'),
+            headers: <String, String>{
+              'Authorization': 'Bearer ${request.apiKey.trim()}',
+              'Content-Type': 'application/json',
+            },
+            body: _speechBody(
+              model: request.model,
+              voice: request.voice,
+              text: request.text,
+              speed: 1.0,
+            ),
+          )
+          .timeout(const Duration(seconds: 60));
+
+      lines.add('HTTP ${response.statusCode}');
+      lines.add('Content-Type：${response.headers['content-type'] ?? '无'}');
+      lines.add('返回字节数：${response.bodyBytes.length}');
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        lines.add('❌ 服务端拒绝：${_short(response.statusCode, response.bodyBytes)}');
+        return lines;
+      }
+      if ((response.headers['content-type'] ?? '').contains('json')) {
+        lines.add('❌ 返回的是 JSON 不是音频：${_short(response.statusCode, response.bodyBytes)}');
+        return lines;
+      }
+
+      final Directory dir = await getTemporaryDirectory();
+      final String file = p.join(dir.path, 'tts_diag.mp3');
+      await File(file).writeAsBytes(response.bodyBytes);
+      lines.add('✅ 音频已保存：${(await File(file).length())} 字节');
+
+      try {
+        await _tts.stop();
+      } catch (_) {
+        // 忽略
+      }
+      await _player.stop();
+      await _player.setFilePath(file);
+      lines.add('✅ 播放器加载成功，时长 ${_player.duration?.inMilliseconds ?? 0} ms');
+      unawaited(
+        _player.play().catchError((Object error) {
+          debugPrint('诊断播放失败: $error');
+        }),
+      );
+      lines.add('正在播放，听到声音就说明云端音色可用');
+      return lines;
+    } catch (error) {
+      lines.add('❌ 请求异常：$error');
+      return lines;
+    }
+  }
+
+  String _root(String baseUrl) {
+    final String trimmed = baseUrl.trim();
+    if (trimmed.isEmpty) return 'https://api.siliconflow.cn/v1';
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  String _short(int status, List<int> bytes) {
+    String body;
+    try {
+      body = String.fromCharCodes(bytes);
+    } catch (_) {
+      body = '';
+    }
+    body = body.replaceAll('\n', ' ').trim();
+    if (body.length > 160) body = body.substring(0, 160);
+    return '$status $body';
   }
 
   String _speechBody({

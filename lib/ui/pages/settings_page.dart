@@ -691,26 +691,45 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           (int v) => actions.patch(ttsPitch: 0.5 + v / 66.6),
         ),
         const SizedBox(height: 6),
-        OutlinedButton(
-          onPressed: () async {
-            final TtsService tts = ref.read(ttsProvider);
-            await tts.init(rate: settings.ttsRate, pitch: settings.ttsPitch);
-            final String key = await StorageService.instance.readTtsKey();
-            await tts.speak(
-              TtsRequest(
-                text: '你好呀，我是${settings.aiName}，以后就由我陪着你。',
-                emotion: '温柔',
-                engine: settings.ttsEngine,
-                baseUrl: settings.ttsBaseUrl,
-                apiKey: key,
-                model: settings.ttsModel,
-                voice: settings.ttsVoice,
-                rate: settings.ttsRate,
-                pitch: settings.ttsPitch,
-              ),
-            );
-          },
-          child: const Text('试听'),
+        Row(
+          children: <Widget>[
+            OutlinedButton(
+              onPressed: () async {
+                final TtsService tts = ref.read(ttsProvider);
+                await tts.init(
+                  rate: settings.ttsRate,
+                  pitch: settings.ttsPitch,
+                );
+                final String key =
+                    await StorageService.instance.readVoiceKey();
+                await tts.speak(
+                  TtsRequest(
+                    text: '你好呀，我是${settings.aiName}，以后就由我陪着你。',
+                    emotion: '温柔',
+                    engine: settings.ttsEngine,
+                    baseUrl: settings.ttsBaseUrl,
+                    apiKey: key,
+                    model: settings.ttsModel,
+                    voice: settings.ttsVoice,
+                    rate: settings.ttsRate,
+                    pitch: settings.ttsPitch,
+                  ),
+                );
+                final String? error = tts.lastError;
+                if (error != null && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(error)),
+                  );
+                }
+              },
+              child: const Text('试听'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: () => _runTtsDiagnose(settings),
+              child: const Text('语音诊断'),
+            ),
+          ],
         ),
       ],
     );
@@ -871,6 +890,78 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   // ---------------- 导入酒馆卡 ----------------
+
+  /// 语音诊断：把每一步的真实结果打出来，方便定位是 Key、接口还是播放的问题
+  Future<void> _runTtsDiagnose(AppSettings settings) async {
+    final TtsService tts = ref.read(ttsProvider);
+    await tts.init(rate: settings.ttsRate, pitch: settings.ttsPitch);
+    final String key = await StorageService.instance.readVoiceKey();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('语音诊断'),
+        content: const Row(
+          children: <Widget>[
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text('正在检查…', style: TextStyle(fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+
+    final List<String> lines = await tts.diagnose(
+      TtsRequest(
+        text: '你好，这是语音诊断。',
+        emotion: '平静',
+        engine: settings.ttsEngine,
+        baseUrl: settings.ttsBaseUrl,
+        apiKey: key,
+        model: settings.ttsModel,
+        voice: settings.ttsVoice,
+        rate: settings.ttsRate,
+        pitch: settings.ttsPitch,
+      ),
+    );
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('诊断结果'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: lines
+                .map(
+                  (String line) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: SelectableText(
+                      line,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _importCard() async {
     final TextEditingController input = TextEditingController();

@@ -253,7 +253,8 @@ class ChatController extends StateNotifier<ChatState> {
 
       // 9. 语音播报
       if (settings.autoSpeak) {
-        final String ttsKey = await StorageService.instance.readTtsKey();
+        // 识别和播报通常用同一个 Key，任意一个填了都能工作
+        final String ttsKey = await StorageService.instance.readVoiceKey();
         await _tts.speak(
           TtsRequest(
             text: speech,
@@ -267,6 +268,11 @@ class ChatController extends StateNotifier<ChatState> {
             pitch: settings.ttsPitch,
           ),
         );
+        // 云端音色失败时不要静默降级，直接告诉用户原因
+        final String? ttsError = _tts.lastError;
+        if (ttsError != null && mounted) {
+          state = state.copyWith(error: ttsError);
+        }
       }
     } catch (error) {
       if (!mounted) return;

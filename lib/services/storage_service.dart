@@ -65,6 +65,14 @@ class StorageService {
 
   Future<void> writeTtsKey(String value) => writeKey('tts_key', value);
 
+  /// 语音链路共用 Key：识别和播报通常都填硅基流动的同一个 Key，
+  /// 用户只填了其中一个时也能正常用，避免「填错格子」导致静默失败。
+  Future<String> readVoiceKey() async {
+    final String tts = await readKey('tts_key');
+    if (tts.isNotEmpty) return tts;
+    return readKey('asr_key');
+  }
+
   Future<String> readKey(String name) async {
     return await _secure.read(key: name) ?? '';
   }
